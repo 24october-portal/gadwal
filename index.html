@@ -282,6 +282,14 @@ function tSubs(t){
   return a;
 }
 function tHasSub(t,sid){ return tSubs(t).indexOf(sid)>=0; }
+function cGroups(c){
+  if(typeof c==='string') c=cls(c);
+  if(!c) return [{id:'g1',name:'كل الفصل'}];
+  var g=(c.groups||[]).filter(function(x){ return x && x.id; });
+  if(!g.length) return [{id:'g1',name:'كل الفصل'}];
+  return g;
+}
+function grpName(c,gid){ var g=cGroups(c).filter(function(x){ return x.id===gid; })[0]; return g?g.name:''; }
 function addTSub(t,sid){ if(!t||!subj(sid)) return; var a=tSubs(t); if(a.indexOf(sid)<0) a.push(sid); t.subjects=a; t.sub=a[0]; }
 function removeTSub(t,sid){ if(!t) return; var a=tSubs(t).filter(function(x){ return x!==sid; }); if(!a.length) return; t.sub=a[0]; t.subjects=a; }
 function buildAssignments(){
@@ -295,7 +303,9 @@ function buildAssignments(){
     var load={}; teachers.forEach(function(t){ load[t.id]=0; });
     /* (٠) التعيين اليدوى الصريح من المستخدم */
     need.forEach(function(c){
-      var k=su.id+'|'+c.id, m=MAN[k];
+      var k=su.id+'|'+c.id;
+      var gl0=cGroups(c);
+      var m=(su.pgrp && gl0.length>=2)?(MAN[k+'|'+gl0[0].id]||MAN[k]):MAN[k];
       if(!m) return;
       var mt=tch(m);
       if(mt && tHasSub(mt,su.id)){ map[k]=m; load[m]=(load[m]||0)+planOfShallow(c.id,su.id); }
@@ -320,6 +330,29 @@ function buildAssignments(){
       load[best.id]=(load[best.id]||0)+planOfShallow(c.id,su.id);
     });
   });
+  /* (ج) المواد المقسومة فى فصل مقسوم لمجموعتين: مدرس تانى للمجموعة التانية */
+  S.classes.forEach(function(c){
+    var gl=cGroups(c);
+    if(gl.length<2) return;
+    S.subjects.forEach(function(su){
+      if(!su.pgrp) return;
+      var k=su.id+'|'+c.id;
+      if(!map[k]) return;
+      var g2=gl[1].id, k2=k+'|'+g2;
+      var mt=MAN[k2];
+      if(mt && tch(mt) && tHasSub(tch(mt),su.id) && mt!==map[k]){ map[k2]=mt; return; }
+      var cands=S.teachers.filter(function(t){ return tHasSub(t,su.id) && t.id!==map[k]; });
+      if(!cands.length){ map[k2]=map[k]; return; }
+      var ld={};
+      Object.keys(map).forEach(function(kk){
+        if(kk.indexOf(su.id+'|')!==0) return;
+        var cid2=kk.split('|')[1];
+        ld[map[kk]]=(ld[map[kk]]||0)+planOfShallow(cid2,su.id);
+      });
+      cands.sort(function(a,b){ return (ld[a.id]||0)-(ld[b.id]||0); });
+      map[k2]=cands[0].id;
+    });
+  });
   return map;
 }
 function planOf(cid){
@@ -334,7 +367,20 @@ function planOf(cid){
       var cand=S.teachers.filter(function(t){ return tHasSub(t,su.id); });
       pick=cand.length?cand[0].id:null;
     }
-    out[su.id]={n:n, t:pick, t2:null, split:!!su.split};
+    var t2=null;
+    if(su.pgrp){
+      var gl=cGroups(cid);
+      if(gl.length>=2){
+        var g2=gl[1].id;
+        t2=ASSIGN[su.id+'|'+cid+'|'+g2]||null;
+        if(!t2){
+          var c2=S.teachers.filter(function(x){ return tHasSub(x,su.id); });
+          t2=c2.length>1?c2[1].id:(c2[0]?c2[0].id:null);
+        }
+        if(t2===pick) t2=null;
+      }
+    }
+    out[su.id]={n:n, t:pick, t2:t2, split:!!su.split};
   });
   return out;
 }
@@ -1238,7 +1284,7 @@ function classTable(cid,st){
       var cl='cell'+(v?' has':'')+(v&&clash[cid+'|'+d.id+'|'+pi]?' clash':'');
       var style=v?('border-right-color:'+(subj(v.s)?subj(v.s).color:'#4f46e5')):'';
       h+='<td><div class="'+cl+'" style="'+style+'" data-cell="1" data-cid="'+cid+'" data-day="'+d.id+'" data-pi="'+pi+'">';
-      if(v){ h+='<div class="s">'+esc(subjName(v.s))+'</div><div class="t">'+esc(tchName(v.t))+'</div>'+(v.pin?'<span class="lock">🔒</span>':''); }
+      if(v){ h+='<div class="s">'+esc(subjName(v.s))+'</div><div class="t">'+esc(tchName(v.t))+'</div>'+(v.t2?'<div class="t" style="color:#0f766e">'+esc(tchName(v.t2))+'</div>':'')+(v.pin?'<span class="lock">🔒</span>':''); }
       h+='</div></td>';
     }
     h+='</tr>';
@@ -1280,7 +1326,19 @@ function openSheetRender(){
   var s=UI.sheet, root=$('sheetRoot');
   if(!s){ root.innerHTML=''; return; }
   var h='<div class="sheet-bg" data-act="closesheet"><div class="sheet" data-stop="1">';
-  if(s.kind==='cell'){
+  if(s.kind==='groups'){
+    var gc=cls(s.cid), gl=cGroups(gc);
+    h+='<h3>مجموعات '+esc(gc?gc.name:'')+'</h3>';
+    h+='<div class="small muted" style="margin-bottom:10px">لو الفصل متقسم لمجموعتين، المواد اللى عليها «مجموعات» بتتدرّس لمجموعتين فى نفس الحصة بمدرسين مختلفين (زى الفرنساوى/الألمانى أو الأنشطة).</div>';
+    h+='<div class="chips" style="flex-wrap:wrap"><button class="chip '+(gl.length<2?'on':'')+'" data-act="grpN" data-v="1">مجموعة واحدة (كل الفصل)</button><button class="chip '+(gl.length>=2?'on':'')+'" data-act="grpN" data-v="2">مجموعتين</button></div>';
+    if(gl.length>=2){
+      gl.forEach(function(g,i){
+        h+='<label class="f">اسم المجموعة '+(i+1)+'</label><input type="text" value="'+esc(g.name)+'" onchange="setGroupName('+i+',this.value)">';
+      });
+    }
+    h+='<div class="hr"></div><button class="btn" data-act="closesheet">تم</button>';
+  }
+  else if(s.kind==='cell'){
     var v=cellAt(s.cid,s.day,s.pi);
     var p=S.periods[s.pi];
     h+='<h3>'+esc(clsName(s.cid))+' · '+esc(dayName(s.day))+' · الحصة '+((pIdx().indexOf(s.pi))+1)+'</h3>';
@@ -1425,8 +1483,11 @@ document.addEventListener('click',function(e){
   else if(act==='asgSet'){ var ap=v.split('|'); setAssign(ap[0],ap[1],ap[2]); }
   else if(act==='asgBal'){ balanceAssign(v||null); }
   else if(act==='asgReset'){ if(confirm('يرجع التوزيع للتلقائى من الأول؟')){ S.assign={}; invalidateAssign(); assignSeed(); render(); } }
-  else if(act==='asgFix'){ var aq=v.split('|'); fixAssign(aq[0],aq[1]); }
+  else if(act==='asgFix'){ var aq=v.split('|'); fixAssign(aq[0],aq[1],aq[2]); }
   else if(act==='tsub'){ toggleTeacherSubject(v); }
+  else if(act==='grpEdit'){ UI.sheet={kind:'groups',cid:v}; render(); }
+  else if(act==='grpN'){ setGroups(v); }
+  else if(act==='pgrpS'){ toggleSubjPgrp(v); }
   else if(act==='delT'){ delTeacher(); }
 });
 
@@ -1452,18 +1513,42 @@ function assignSeed(){
   if(Object.keys(m).length) return;
   var auto=buildAssignments();
   Object.keys(auto).forEach(function(k){ m[k]=auto[k]; });
+  S.classes.forEach(function(c){
+    var gl=cGroups(c); if(gl.length<2) return;
+    S.subjects.forEach(function(su){
+      if(!su.pgrp) return;
+      var k=su.id+'|'+c.id, k1=k+'|'+gl[0].id;
+      if(m[k] && !m[k1]) m[k1]=m[k];
+    });
+  });
   save();
 }
-function setAssign(sid,cid,tid){
-  var m=assignMan();
-  if(m[sid+'|'+cid]===tid) delete m[sid+'|'+cid]; else m[sid+'|'+cid]=tid;
+function setAssign(sid,cid,tid,gid){
+  var m=assignMan(), k=sid+'|'+cid+(gid?'|'+gid:'');
+  if(m[k]===tid) delete m[k]; else m[k]=tid;
   invalidateAssign(); save(); render();
 }
-function fixAssign(sid,cid){
+function setGroups(n){
+  var c=cls(UI.sheet&&UI.sheet.cid); if(!c) return;
+  snapshot();
+  if(+n<2) c.groups=[{id:'g1',name:'كل الفصل'}];
+  else { var old=cGroups(c); var nm1=(old.length>=2&&old[0].name)?old[0].name:'مجموعة أ'; var nm2=(old.length>=2&&old[1].name)?old[1].name:'مجموعة ب'; c.groups=[{id:'g1',name:nm1},{id:'g2',name:nm2}]; }
+  invalidateAssign(); save(); render();
+}
+function setGroupName(i,v){
+  var c=cls(UI.sheet&&UI.sheet.cid); if(!c) return;
+  var gl=cGroups(c); if(!gl[i]) return;
+  gl[i].name=v||('مجموعة '+(i+1)); c.groups=gl; invalidateAssign(); save();
+}
+function toggleSubjPgrp(sid){
+  var su=subj(sid); if(!su) return;
+  snapshot(); su.pgrp=!su.pgrp; invalidateAssign(); save(); render();
+}
+function fixAssign(sid,cid,gid){
   var m=assignMan(), ts=subjTeachers(sid);
   if(!ts.length){ toast('مفيش مدرس متسجل على المادة دى'); return; }
   var best=ts.slice().sort(function(a,b){ return assignLiveLoad(a.id)-assignLiveLoad(b.id); })[0];
-  m[sid+'|'+cid]=best.id; invalidateAssign(); save(); render();
+  m[sid+'|'+cid+(gid?'|'+gid:'')]=best.id; invalidateAssign(); save(); render();
 }
 function balanceAssign(sid){
   var m=assignMan();
@@ -1498,14 +1583,20 @@ function viewAssign(){
   var m=assignMan(), h='', miss=[];
   S.subjects.forEach(function(su){
     if(!S.classes.some(function(c){ return planOfShallow(c.id,su.id)>0; })) return;
-    S.classes.forEach(function(c){ if(planOfShallow(c.id,su.id)>0 && !m[su.id+'|'+c.id]) miss.push({su:su,c:c}); });
+    S.classes.forEach(function(c){
+      if(planOfShallow(c.id,su.id)<=0) return;
+      var gl=cGroups(c);
+      if(su.pgrp && gl.length>=2){
+        gl.forEach(function(g){ if(!m[su.id+'|'+c.id+'|'+g.id]) miss.push({su:su,c:c,g:g}); });
+      } else if(!m[su.id+'|'+c.id]) miss.push({su:su,c:c});
+    });
   });
   h+='<div class="card"><h2>توزيع الفصول على المدرسين</h2><div class="small muted">كل مادة × فصل لازم يكون لها مدرس واحد بالظبط. علّم الفصول لكل مدرس، والتوزيع التلقائى بيحترم اختيارك حرفيًا.</div>';
   h+='<div class="grid2" style="margin-top:10px"><button class="btn pri" data-act="asgBal" data-v="">⚖ وزّع بالتساوى (الكل)</button><button class="btn" data-act="asgReset">↺ رجّع للتلقائى</button></div></div>';
   if(miss.length){
     h+='<div class="card" style="border:1px solid #fecaca;background:#fef2f2"><b style="color:#991b1b">ناقص: '+miss.length+' مادة×فصل من غير مدرس</b><div class="small muted" style="margin:4px 0 8px">دوس «وزّع» وهيتحط على أقل مدرس حملًا فى المادة.</div>';
     miss.slice(0,40).forEach(function(x){
-      h+='<div class="rowline"><div class="grow"><span class="nm">'+esc(x.su.name)+' · '+esc(x.c.name)+'</span></div><button class="btn" style="padding:4px 10px" data-act="asgFix" data-v="'+x.su.id+'|'+x.c.id+'">وزّع</button></div>';
+      h+='<div class="rowline"><div class="grow"><span class="nm">'+esc(x.su.name)+' · '+esc(x.c.name)+(x.g?' · '+esc(x.g.name):'')+'</span></div><button class="btn" style="padding:4px 10px" data-act="asgFix" data-v="'+x.su.id+'|'+x.c.id+(x.g?'|'+x.g.id:'')+'">وزّع</button></div>';
     });
     h+='</div>';
   }
@@ -1525,7 +1616,22 @@ function viewAssign(){
         var on=m[su.id+'|'+c.id]===t.id;
         h+='<button class="chip '+(on?'on':'')+'" data-act="asgSet" data-v="'+su.id+'|'+c.id+'|'+t.id+'">'+esc(c.name)+'</button>';
       });
-      h+='</div></div>';
+      h+='</div>';
+      if(su.pgrp){
+        cls.forEach(function(c){
+          var gl=cGroups(c); if(gl.length<2) return;
+          gl.forEach(function(g){
+            var kk=su.id+'|'+c.id+'|'+g.id;
+            h+='<div class="small muted" style="margin-top:6px">'+esc(c.name)+' · '+esc(g.name)+'</div><div class="chips" style="flex-wrap:wrap;overflow:visible">';
+            ts.forEach(function(tt){
+              var on2=m[kk]===tt.id;
+              h+='<button class="chip '+(on2?'on':'')+'" data-act="asgSet" data-v="'+su.id+'|'+c.id+'|'+tt.id+'|'+g.id+'">'+esc(tt.name)+'</button>';
+            });
+            h+='</div>';
+          });
+        });
+      }
+      h+='</div>';
     });
     h+='</div>';
   });
@@ -1630,6 +1736,7 @@ function setupClasses(){
     var need=classTotal(c.id);
     h+='<div class="rowline"><input type="text" value="'+esc(c.name)+'" onchange="renameClass(\''+c.id+'\',this.value)" style="max-width:110px">'
      +'<div class="grow meta">'+n+' / '+need+' حصة</div>'
+     +'<button class="btn sm" data-act="grpEdit" data-v="'+c.id+'">مجموعات'+(cGroups(c).length>1?' ('+cGroups(c).length+')':'')+'</button>'
      +'<button class="btn sm" data-act="planC" data-v="'+c.id+'">النصيب</button>'
      +'<button class="btn sm danger" data-act="delC" data-v="'+c.id+'">✕</button></div>';
   });
@@ -1643,6 +1750,7 @@ function setupSubjects(){
     h+='<div class="rowline"><input type="text" value="'+esc(su.name)+'" onchange="editSubj(\''+su.id+'\',\'name\',this.value)" style="max-width:150px">'
      +'<input type="number" value="'+(+su.per||0)+'" min="0" max="20" onchange="editSubj(\''+su.id+'\',\'per\',this.value)" style="max-width:70px" title="حصص/فصل">'
      +'<button class="btn sm '+(su.split?'go':'')+'" data-act="splitS" data-v="'+su.id+'" title="فترة مزدوجة">'+(su.split?'مزدوج':'فردى')+'</button>'
+     +'<button class="btn sm '+(su.pgrp?'go':'')+'" data-act="pgrpS" data-v="'+su.id+'" title="بتتدرس لمجموعات متوازية">'+(su.pgrp?'مجموعات':'مادة عادية')+'</button>'
      +'<button class="btn sm danger" data-act="delS" data-v="'+su.id+'">✕</button></div>';
   });
   h+='</div><div class="hint">الرقم = عدد حصص المادة لكل فصل. «مزدوج» معناها بتتاخد فترة ورا فترة.</div>';
@@ -1977,7 +2085,7 @@ function printClassTable(cid){
     h+='<tr><th>'+esc(d.name)+'</th>';
     for(var k=0;k<ps.length;k++){
       var v=(k<dayLen(d.id))?g[d.id+'|'+ps[k]]:null;
-      h+='<td>'+(v?esc(subjName(v.s))+'<br><span style="font-size:9px">'+esc(tchName(v.t))+'</span>':'')+'</td>';
+      h+='<td>'+(v?esc(subjName(v.s))+'<br><span style="font-size:9px">'+esc(tchName(v.t))+(v.t2?(' · '+esc(tchName(v.t2))):'')+'</span>':'')+'</td>';
     }
     h+='</tr>';
   });
@@ -2087,6 +2195,10 @@ function applyEgypt(){
   S.days.forEach(function(d){ d.on=(d.id!=='fri'&&d.id!=='sat'); });
   S.dayLen={sat:0,sun:9,mon:9,tue:8,wed:8,thu:8,fri:0};
   if(S.periods.length<9) S.periods=[{s:'08:00',e:'08:35',brk:false},{s:'08:35',e:'09:10',brk:false},{s:'09:10',e:'09:45',brk:false},{s:'09:45',e:'10:20',brk:false},{s:'10:20',e:'10:45',brk:true},{s:'10:45',e:'11:15',brk:false},{s:'11:15',e:'11:45',brk:false},{s:'11:45',e:'12:15',brk:false},{s:'12:15',e:'12:45',brk:false},{s:'12:45',e:'13:15',brk:false}];
+  S.subjects.forEach(function(su){
+    var n=(su.name||'');
+    if(n.indexOf('لغة ثانية')>=0 || n.indexOf('مجالات')>=0 || n.indexOf('نشاط')>=0 || n.indexOf('تربية رياضية')>=0 || n.indexOf('تربية فنية')>=0) su.pgrp=true;
+  });
   save(); render(); toast('اتظبط على القالب المصرى');
 }
 
