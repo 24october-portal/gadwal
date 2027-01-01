@@ -1250,6 +1250,15 @@ function viewHome(st){
     if(st.gaps.length && !S.settings.allowGaps) h+='<li>'+st.gaps.length+' فراغ فى نص اليوم.</li>';
     h+='</ul></div>';
   }
+  var miss=missingReport();
+  if(miss.length){
+    h+='<div class="card" style="border:1px solid #fecaca;background:#fef2f2"><b style="color:#991b1b">'+miss.length+' حصة مش موجودة فى الجدول</b><div class="small muted" style="margin:4px 0 8px">كل واحدة مكتوب جنبها السبب — ودوس «أصلحها».</div>';
+    miss.slice(0,8).forEach(function(m){
+      h+='<div class="rowline"><div class="grow"><span class="nm">'+esc(m.sname)+' · '+esc(m.cname)+'</span><div class="meta small muted">'+esc(m.why)+' — فاضل '+(m.need-m.got)+' من '+m.need+'</div></div><button class="btn sm" data-act="fixMiss" data-v="'+m.cid+'|'+m.sid+'">أصلحها</button></div>';
+    });
+    if(miss.length>8) h+='<div class="small muted" style="margin-top:6px">و'+(miss.length-8)+' كمان…</div>';
+    h+='</div>';
+  }
   h+='<div class="tiles">'
    +tile('▦','الجدول','عرض وتعديل وسحب','go','grid')
    +tile('⚖','توزيع الفصول','مين بيدرّس مين','go','assign')
@@ -1512,6 +1521,7 @@ document.addEventListener('click',function(e){
   else if(act==='pgrpS'){ toggleSubjPgrp(v); }
   else if(act==='histRestore'){ histRestore(+v); }
   else if(act==='expXlsx'){ exportXlsx(); }
+  else if(act==='fixMiss'){ var fm=v.split('|'); fixMissing(fm[0],fm[1]); }
   else if(act==='delT'){ delTeacher(); }
 });
 
@@ -2152,6 +2162,37 @@ function capacityCheck(){
     });
   });
   return out;
+}
+function missingReport(){
+  var out=[];
+  S.classes.forEach(function(c){
+    var pl=planOf(c.id), g=S.grid[c.id]||{}, placed={}, freeSlots=0;
+    for(var k in g){ var v=g[k]; if(v&&v.s) placed[v.s]=(placed[v.s]||0)+1; }
+    activeDays().forEach(function(d){ for(var i=0;i<dayLen(d.id);i++){ if(!g[d.id+'|'+pIdx()[i]]) freeSlots++; } });
+    Object.keys(pl).forEach(function(sid){
+      var need=pl[sid].n, got=placed[sid]||0;
+      if(got>=need) return;
+      var why='مفيش خانة فاضية متوافقة مع قيود المدرس';
+      if(!pl[sid].t) why='مفيش مدرس متسجل على المادة';
+      else if(classTotal(c.id)>slotsPerWeek()) why='الفصل عنده حصص أكتر من المساحة الأسبوعية';
+      else if(freeSlots<=0) why='مفيش حصة فاضية فى جدول الفصل — لازم تتشال حصة عشان تتحط';
+      else { var t=tch(pl[sid].t); if(t && +t.maxWeek>0 && (teacherLoadMap()[t.id]||0)>=+t.maxWeek) why='المدرس '+t.name+' وصل للنصاب الأقصى'; }
+      out.push({cid:c.id,cname:c.name,sid:sid,sname:subjName(sid),need:need,got:got,why:why});
+    });
+  });
+  return out;
+}
+function fixMissing(cid,sid){
+  showBusy('بصلّح الحصة الناقصة…');
+  setTimeout(function(){
+    try{
+      var before=missingReport().length;
+      generate(7000);
+      var after=missingReport().length;
+      hideBusy(); render();
+      toast(after<before?('اتصلحت — فاضل '+after+' ناقصة'):'مقدرتش أصلحها من غير ما أخرب حاجة تانية');
+    }catch(e){ hideBusy(); render(); toast('حصل خطأ وقت الإصلاح'); }
+  },60);
 }
 function showBusy(msg){
   var d=document.createElement('div');
