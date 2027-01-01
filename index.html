@@ -1550,6 +1550,7 @@ document.addEventListener('click',function(e){
   else if(act==='histRestore'){ histRestore(+v); }
   else if(act==='expXlsx'){ exportXlsx(); }
   else if(act==='fixMiss'){ var fm=v.split('|'); fixMissing(fm[0],fm[1]); }
+  else if(act==='printWall'){ printWall(); }
   else if(act==='delT'){ delTeacher(); }
 });
 
@@ -2269,12 +2270,13 @@ function printMenu(){
    +'<h3>الطباعة</h3><div class="small muted" style="margin-bottom:10px">اختار اللى تحبه — هيطلع PDF من نفس الشاشة (طباعة → حفظ كـ PDF).</div>'
    +'<button class="btn pri" data-act="printOne">⎙ جدول الفصل الحالى</button><div style="height:8px"></div>'
    +'<button class="btn" data-act="printClasses">⎙ كل الفصول</button><div style="height:8px"></div>'
+   +'<button class="btn" data-act="printWall">⎙ الجدول المعلّق (خط كبير)</button><div style="height:8px"></div>'
    +'<button class="btn" data-act="printTeachers">⎙ كل المدرسين</button><div style="height:8px"></div>'
    +'<button class="btn" data-act="printLoad">⎙ كشف النصاب</button><div style="height:8px"></div>'
    +'<button class="btn" data-act="closesheet">إلغاء</button></div></div>';
   $('sheetRoot').innerHTML=h;
 }
-function printClassTable(cid){
+function printClassTable(cid,big){
   var days=activeDays(), ps=pIdx(), g=S.grid[cid]||{};
   var h='<h2>جدول '+esc(clsName(cid))+'</h2><div class="ph">'+esc(S.school.name||'')+' · '+esc(S.school.year||'')+'</div>';
   h+='<table><thead><tr><th>اليوم</th>';
@@ -2284,7 +2286,9 @@ function printClassTable(cid){
     h+='<tr><th>'+esc(d.name)+'</th>';
     for(var k=0;k<ps.length;k++){
       var v=(k<dayLen(d.id))?g[d.id+'|'+ps[k]]:null;
-      h+='<td>'+(v?esc(subjName(v.s))+'<br><span style="font-size:9px">'+esc(tchName(v.t))+(v.t2?(' · '+esc(tchName(v.t2))):'')+'</span>':'')+'</td>';
+      var gl=cGroups(cid);
+      var grp=(v&&v.t2&&gl.length>=2)?('<br><span style="font-size:8px">'+esc(gl[0].name)+' / '+esc(gl[1].name)+'</span>'):'';
+      h+='<td'+(big?' style="font-size:'+(big?13:11)+'px"':'')+'>'+(v?esc(subjName(v.s))+'<br><span style="font-size:9px">'+esc(tchName(v.t))+(v.t2?(' · '+esc(tchName(v.t2))):'')+'</span>'+grp:'')+'</td>';
     }
     h+='</tr>';
   });
@@ -2293,19 +2297,20 @@ function printClassTable(cid){
 }
 function printTeacherTable(tid){
   var days=activeDays(), ps=pIdx(), map={};
-  S.classes.forEach(function(c){ var g=S.grid[c.id]||{}; for(var k in g){ var v=g[k]; if(!v) continue; if(v.t===tid||v.t2===tid) map[k]=c.id; } });
+  S.classes.forEach(function(c){ var g=S.grid[c.id]||{}; for(var k in g){ var v=g[k]; if(!v) continue; if(v.t===tid||v.t2===tid) map[k]={cid:c.id,v:v}; } });
   var h='<h2>جدول '+esc(tchName(tid))+'</h2><div class="ph">'+esc(subjName(tch(tid)?tch(tid).sub:''))+' · '+esc(S.school.name||'')+'</div>';
   h+='<table><thead><tr><th>اليوم</th>';
   for(var k=0;k<ps.length;k++) h+='<th>'+(k+1)+'</th>';
   h+='</tr></thead><tbody>';
   days.forEach(function(d){
     h+='<tr><th>'+esc(d.name)+'</th>';
-    for(var k=0;k<ps.length;k++){ var cid=map[d.id+'|'+ps[k]]; h+='<td>'+(cid?esc(clsName(cid)):'')+'</td>'; }
+    for(var k=0;k<ps.length;k++){ var o=map[d.id+'|'+ps[k]]; h+='<td>'+(o?(esc(clsName(o.cid))+'<br><span style="font-size:8px">'+esc(subjName(o.v.s))+'</span>'):'')+'</td>'; }
     h+='</tr>';
   });
   h+='</tbody></table>';
   return h;
 }
+function printWall(){ var h=''; S.classes.forEach(function(c){ h+='<div style="page-break-after:always">'+printClassTable(c.id,1)+'</div>'; }); printDoc(h); }
 function printOne(){ $('sheetRoot').innerHTML=''; printDoc(printClassTable(UI.cls)); }
 function printClasses(){ var h=''; S.classes.forEach(function(c){ h+='<div style="page-break-after:always">'+printClassTable(c.id)+'</div>'; }); printDoc(h); }
 function printTeachers(){ var h=''; S.teachers.forEach(function(t){ h+='<div style="page-break-after:always">'+printTeacherTable(t.id)+'</div>'; }); printDoc(h); }
