@@ -1477,11 +1477,39 @@ function onUp(e){
   if(!t) return;
   moveCell(d.cid,d.day,d.pi,t.dataset.cid,t.dataset.day,+t.dataset.pi);
 }
+function pairOf(cid,day,pi){
+  var g=S.grid[cid]||{}, ps=pIdx(), pos=ps.indexOf(pi);
+  var v=g[day+'|'+pi]; if(!v||!v.s) return null;
+  var prev=(pos>0)?g[day+'|'+ps[pos-1]]:null;
+  var next=(pos+1<ps.length)?g[day+'|'+ps[pos+1]]:null;
+  if(prev && prev.s===v.s && prev.t===v.t) return [ps[pos-1],ps[pos]];
+  if(next && next.s===v.s && next.t===v.t) return [ps[pos],ps[pos+1]];
+  return null;
+}
 function moveCell(cid1,day1,pi1,cid2,day2,pi2){
   if(cid1!==cid2){ toast('النقل بين الفصول مش مسموح — غيّر المادة من الشيت'); return; }
   if(day1===day2 && pi1===pi2) return;
   var v1=cellAt(cid1,day1,pi1); if(!v1) return;
   if(v1.pin){ toast('الحصة مقفولة — افتحها الأول'); return; }
+  /* البلوك المزدوج بيتحرك كوحدة */
+  var ps=pIdx(), pr=pairOf(cid1,day1,pi1);
+  if(pr && !(day1===day2 && (pi2===pr[0]||pi2===pr[1]))){
+    var srcA=cellAt(cid1,day1,pr[0]), srcB=cellAt(cid1,day1,pr[1]);
+    if((srcA&&srcA.pin)||(srcB&&srcB.pin)){ toast('البلوك فيه حصة مقفولة — افتحها الأول'); return; }
+    var lim=dayLen(day2), posT=ps.indexOf(pi2), startT=posT;
+    if(startT+1>=lim) startT=posT-1;
+    if(startT<0){ toast('مفيش مكان للبلوك المزدوج فى المكان ده'); return; }
+    var tA=cellAt(cid1,day2,ps[startT]), tB=cellAt(cid1,day2,ps[startT+1]);
+    if((tA&&tA.pin)||(tB&&tB.pin)){ toast('الحصة الهدف مقفولة'); return; }
+    var clashBefore=scan().clash.length;
+    snapshot();
+    setCell(cid1,day1,pr[0],tA||null); setCell(cid1,day1,pr[1],tB||null);
+    setCell(cid1,day2,ps[startT],srcA); setCell(cid1,day2,ps[startT+1],srcB);
+    save();
+    if(scan().clash.length>clashBefore){ undo(); toast('مينفعش — النقلة دى بتعمل تعارض مدرسين'); return; }
+    render(); toast('اتنقل البلوك المزدوج كوحدة');
+    return;
+  }
   var v2=cellAt(cid2,day2,pi2);
   if(v2 && v2.pin){ toast('الحصة الهدف مقفولة'); return; }
   snapshot();
