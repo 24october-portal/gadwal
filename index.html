@@ -1000,6 +1000,110 @@ function balanceDays(){
   }
   return moved;
 }
+/* تبديل بين فصلين لنفس المادة: بيحافظ على نصيب كل فصل من المواد، وبينقل حصة المدرس ليوم تانى */
+function crossSwap(maxPass){
+  var days=activeDays().map(function(d){return d.id;}), ps=pIdx(), moved=0, neutral=0;
+  function dayCounts(){
+    var cnt={};
+    S.classes.forEach(function(c){
+      var g=S.grid[c.id]||{};
+      for(var k in g){
+        var v=g[k]; if(!v||!v.s) continue;
+        var pp=k.split('|');
+        [v.t,v.t2].forEach(function(t){ if(t) cnt[t+'|'+pp[0]]=(cnt[t+'|'+pp[0]]||0)+1; });
+      }
+    });
+    return cnt;
+  }
+  function penalty(cnt){
+    var sum=0;
+    S.teachers.forEach(function(t){
+      var les=lessonCount(t.id); if(les<days.length) return;
+      var per=days.map(function(d){ return cnt[t.id+'|'+d]||0; });
+      var sp=Math.max.apply(null,per)-Math.min.apply(null,per);
+      if(sp>1) sum+=sp-1;
+    });
+    return sum;
+  }
+  function adjSame(cid,day,pi,sid){
+    var g=S.grid[cid]||{}, pos=ps.indexOf(pi), bad=false;
+    [[day,pos-1],[day,pos+1]].forEach(function(nb){
+      if(nb[1]<0||nb[1]>=ps.length) return;
+      var vn=g[nb[0]+'|'+ps[nb[1]]];
+      if(vn && vn.s===sid) bad=true;
+    });
+    return bad;
+  }
+  for(var pass=0; pass<(maxPass||40); pass++){
+    var cnt=dayCounts(), base=penalty(cnt), busy={}, did=false;
+    S.classes.forEach(function(c){
+      var g=S.grid[c.id]||{};
+      for(var k in g){
+        var v=g[k]; if(!v||!v.s) continue;
+        var pp=k.split('|');
+        [v.t,v.t2].forEach(function(t){ if(t) busy[t+'|'+pp[0]+'|'+pp[1]]=1; });
+      }
+    });
+    for(var ti=0; ti<S.teachers.length && !did; ti++){
+      var t=S.teachers[ti], les=lessonCount(t.id);
+      if(les<days.length) continue;
+      var per=days.map(function(d){ return cnt[t.id+'|'+d]||0; });
+      var mx=Math.max.apply(null,per), mn=Math.min.apply(null,per);
+      if(mx-mn<=1) continue;
+      var from=days[per.indexOf(mx)], to=days[per.indexOf(mn)];
+      for(var ci=0; ci<S.classes.length && !did; ci++){
+        var C1=S.classes[ci], g1=S.grid[C1.id]||{};
+        for(var k1 in g1){
+          if(did) break;
+          var v1=g1[k1]; if(!v1||!v1.s||v1.pin||v1.t2) continue;
+          if(v1.t!==t.id) continue;
+          var pp1=k1.split('|');
+          if(pp1[0]!==from) continue;
+          var pi1=+pp1[1];
+          if(isDoubleCell(C1.id,from,pi1)) continue;
+          for(var cj=0; cj<S.classes.length && !did; cj++){
+            if(cj===ci) continue;
+            var C2=S.classes[cj], g2=S.grid[C2.id]||{};
+            for(var k2 in g2){
+              var v2=g2[k2]; if(!v2||!v2.s||v2.pin||v2.t2) continue;
+              if(v2.s!==v1.s) continue;
+              var pp2=k2.split('|');
+              if(pp2[0]!==to) continue;
+              var pi2=+pp2[1];
+              if(isDoubleCell(C2.id,to,pi2)) continue;
+              var t2=v2.t; if(!t2||t2===t.id) continue;
+              if(busy[t2+'|'+from+'|'+pi1]) continue;
+              if(busy[t.id+'|'+to+'|'+pi2]) continue;
+              /* منعملش بلوك مزدوج جديد */
+              if(adjSame(C2.id,to,pi2,v1.s)) continue;
+              if(adjSame(C1.id,from,pi1,v2.s)) continue;
+              /* تقدير التحسن */
+              var c2=cnt[t2+'|'+from]||0, c2t=cnt[t2+'|'+to]||0;
+              var after=cnt[t.id+'|'+from]-1, afterT=(cnt[t.id+'|'+to]||0)+1;
+              var p2a=c2+1, p2b=c2t-1;
+              if(c2t<=0) continue;
+              var per2=days.map(function(d){ return cnt[t2+'|'+d]||0; });
+              var sp2=Math.max.apply(null,per2)-Math.min.apply(null,per2);
+              var per2b=per2.slice(); per2b[days.indexOf(from)]=p2a; per2b[days.indexOf(to)]=p2b;
+              var sp2b=Math.max.apply(null,per2b)-Math.min.apply(null,per2b);
+              var perA=per.slice(); perA[days.indexOf(from)]=after; perA[days.indexOf(to)]=afterT;
+              var spA=Math.max.apply(null,perA)-Math.min.apply(null,perA);
+              var gain=(mx-mn-spA)+(sp2-sp2b);
+              if(gain<=0) continue;
+              /* تنفيذ */
+              g1[k1]=v2; g2[k2]=v1;
+              if(gain===0) neutral++;
+              moved++; did=true;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if(!did) break;
+  }
+  return moved;
+}
 /* استثناء محدود: كسر بلوك مزدوج عشان نقفل يوم فاضى */
 function breakForEmptyDay(maxBreaks){
   var days=activeDays().map(function(d){return d.id;}), ps=pIdx(), used=0;
@@ -1151,7 +1255,7 @@ function balanceFirstLast(){
 function generate(budget){
   budget=budget||3200;
   var t0=Date.now(), best=null, a=0;
-  var attemptUntil=t0+Math.round(budget*0.62);
+  var attemptUntil=t0+Math.round(budget*(window.ATTEMPT_FRAC||0.62));
   snapshot();
   while(Date.now()<attemptUntil && Date.now()-t0<budget){
     var r=attempt(1000+a*7919);
@@ -1168,6 +1272,7 @@ function generate(budget){
   var rep=0,g2=0; while(g2++<4 && !timeUp()){ var m=repairGrid(); rep+=m; if(!m) break; }
   BREAKS_USED=[];
   var bal=0, fl=0, m2=0, m3=0;
+  var cr0=0;
   for(var cyc=0; cyc<4 && !timeUp(); cyc++){
     var a1=0,a2=0; m2=0; m3=0;
     while(a1++<2 && !timeUp()){ m3=balanceFirstLast(); fl+=m3; if(!m3) break; }
@@ -1175,6 +1280,7 @@ function generate(budget){
     if(!m2 && !m3) break;
   }
   var bfin=0; while(bfin++<3 && !timeUp()){ var mf=balanceDays(); bal+=mf; if(!mf) break; }
+
   var brk=0, btry=0;
   while(btry++<4 && !timeUp()){ var mb=breakForEmptyDay(1); brk+=mb; if(!mb) break; }
   save();
@@ -1184,14 +1290,17 @@ function generate(budget){
 </script>
 <style>
 #printRoot{display:none}
+@page{size:A4 landscape;margin:8mm}
 @media print{
   body>*{display:none!important}
   body>#printRoot{display:block!important}
-  #printRoot{font-size:11px;color:#000}
-  #printRoot table{width:100%;border-collapse:collapse}
-  #printRoot th,#printRoot td{border:1px solid #999;padding:3px;font-size:10px;text-align:center}
-  #printRoot h2{font-size:15px;margin:0 0 4px;text-align:center}
-  #printRoot .ph{text-align:center;font-size:11px;margin-bottom:6px}
+  #printRoot{font-size:10px;color:#000;direction:rtl;width:100%}
+  #printRoot table{width:100%;border-collapse:collapse;table-layout:fixed}
+  #printRoot th,#printRoot td{border:1px solid #777;padding:2px;font-size:8px;line-height:1.25;text-align:center;overflow-wrap:anywhere;word-break:break-word;vertical-align:middle}
+  #printRoot th{background:#eee;font-size:8px}
+  #printRoot h2{font-size:14px;margin:0 0 3px;text-align:center}
+  #printRoot .ph{text-align:center;font-size:10px;margin-bottom:5px}
+  #printRoot td span{font-size:7px!important}
 }
 </style>
 <script>
