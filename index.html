@@ -1151,8 +1151,9 @@ function balanceFirstLast(){
 function generate(budget){
   budget=budget||3200;
   var t0=Date.now(), best=null, a=0;
+  var attemptUntil=t0+Math.round(budget*0.62);
   snapshot();
-  while(Date.now()-t0<budget){
+  while(Date.now()<attemptUntil && Date.now()-t0<budget){
     var r=attempt(1000+a*7919);
     var sc=r.unplaced*1000+r.gaps*3+(r.fairPen||0)*40;
     if(!best || sc<best.sc) best={sc:sc,r:r};
