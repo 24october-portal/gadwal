@@ -263,26 +263,43 @@ function cellKey(day,pi){ return day+'|'+pi; }
 
 function teacherClasses(t){
   if(!t) return [];
-  var list=(t.classes||[]).filter(function(id){ return !!cls(id); });
-  if(list.length) return list;
-  var mates=S.teachers.filter(function(x){ return x.sub===t.sub; });
-  var auto=mates.filter(function(x){ return !(x.classes||[]).length; });
-  if(!auto.length) return [];
-  var su=subj(t.sub);
-  if(su && su.split) return S.classes.map(function(c){ return c.id; });
-  var i=auto.indexOf(t);
-  return S.classes.filter(function(c,k){ return k%auto.length===i; }).map(function(c){ return c.id; });
+  var explicit=(t.classes||[]).filter(function(id){ return !!cls(id); });
+  if(explicit.length) return explicit;
+  if(!ASSIGN) ASSIGN=buildAssignments();
+  var subs=tSubs(t), out=[];
+  S.classes.forEach(function(c){
+    for(var i=0;i<subs.length;i++){ if(ASSIGN[subs[i]+'|'+c.id]===t.id){ out.push(c.id); return; } }
+  });
+  return out;
 }
 var ASSIGN=null;
 function invalidateAssign(){ ASSIGN=null; }
+function tSubs(t){
+  if(!t) return [];
+  var a=(t.subjects||[]).filter(function(s){ return !!subj(s); });
+  if(t.sub && a.indexOf(t.sub)<0) a.unshift(t.sub);
+  if(!a.length && t.sub) a=[t.sub];
+  return a;
+}
+function tHasSub(t,sid){ return tSubs(t).indexOf(sid)>=0; }
+function addTSub(t,sid){ if(!t||!subj(sid)) return; var a=tSubs(t); if(a.indexOf(sid)<0) a.push(sid); t.subjects=a; t.sub=a[0]; }
+function removeTSub(t,sid){ if(!t) return; var a=tSubs(t).filter(function(x){ return x!==sid; }); if(!a.length) return; t.sub=a[0]; t.subjects=a; }
 function buildAssignments(){
   var map={};
+  var MAN=S.assign||{};
   S.subjects.forEach(function(su){
-    var teachers=S.teachers.filter(function(t){ return t.sub===su.id; });
+    var teachers=S.teachers.filter(function(t){ return tHasSub(t,su.id); });
     if(!teachers.length) return;
     var need=S.classes.filter(function(c){ return planOfShallow(c.id,su.id)>0; });
     if(!need.length) return;
     var load={}; teachers.forEach(function(t){ load[t.id]=0; });
+    /* (٠) التعيين اليدوى الصريح من المستخدم */
+    need.forEach(function(c){
+      var k=su.id+'|'+c.id, m=MAN[k];
+      if(!m) return;
+      var mt=tch(m);
+      if(mt && tHasSub(mt,su.id)){ map[k]=m; load[m]=(load[m]||0)+planOfShallow(c.id,su.id); }
+    });
     var withList=teachers.filter(function(t){ return (t.classes||[]).filter(function(id){ return !!cls(id); }).length; });
     /* (أ) التوزيع الصريح اللى المستخدم حدده */
     need.forEach(function(c){
@@ -314,7 +331,7 @@ function planOf(cid){
     if(!ASSIGN) ASSIGN=buildAssignments();
     var pick=ASSIGN[su.id+'|'+cid]||null;
     if(!pick){
-      var cand=S.teachers.filter(function(t){ return t.sub===su.id; });
+      var cand=S.teachers.filter(function(t){ return tHasSub(t,su.id); });
       pick=cand.length?cand[0].id:null;
     }
     out[su.id]={n:n, t:pick, t2:null, split:!!su.split};
@@ -1122,6 +1139,7 @@ function render(){
   else if(UI.tab==='grid'){ app.innerHTML=viewGrid(st); t='الجدول'; s=clsName(UI.cls); }
   else if(UI.tab==='people'){ app.innerHTML=viewPeople(); t='المدرسون'; s=S.teachers.length+' مدرس'; }
   else if(UI.tab==='setup'){ app.innerHTML=viewSetup(); t='الإعداد'; s='الفصول والمواد والمواعيد'; }
+  else if(UI.tab==='assign'){ app.innerHTML=viewAssign(); t='توزيع الفصول'; s='مين بيدرّس مين'; }
   else if(UI.tab==='more'){ app.innerHTML=viewMore(st); t='المزيد'; s='تقارير ونسخ احتياطى'; }
   $('ttl').textContent=t; $('sub').textContent=s;
   var tb=$('tabbar'); tb.innerHTML=TABS.map(function(x){
@@ -1166,6 +1184,7 @@ function viewHome(st){
   }
   h+='<div class="tiles">'
    +tile('▦','الجدول','عرض وتعديل وسحب','go','grid')
+   +tile('⚖','توزيع الفصول','مين بيدرّس مين','go','assign')
    +tile('☺','المدرسون','قائمة ولصق ونصاب','go','people')
    +tile('⚙','الفصول والمواد','النصيب والقيود','go','setup')
    +tile('⎙','الطباعة','لكل فصل ومدرس','printmenu','')
@@ -1293,12 +1312,15 @@ function openSheetRender(){
     h+='<div class="small muted" style="margin-bottom:10px">'+esc(subjName(tch(s.tid)?tch(s.tid).sub:''))+'</div>';
     h+='<label class="f">النصاب الأسبوعى (0 = بدون حد)</label>';
     h+='<input type="number" id="tmax" value="'+(tch(s.tid)?tch(s.tid).maxWeek:0)+'" onchange="setMax(this.value)">';
-    h+='<label class="f">الفصول اللى بيدرّسها</label><div class="chips" style="flex-wrap:wrap;overflow:visible">';
-    S.classes.forEach(function(c){
-      var t=tch(s.tid), on=(t.classes||[]).indexOf(c.id)>=0;
-      h+='<button class="chip '+(on?'on':'')+'" data-act="tcls" data-v="'+c.id+'">'+esc(c.name)+'</button>';
+    h+='<label class="f">المواد اللى بيدرّسها <span class="small muted">(المادة الأساسية الأولانية)</span></label><div class="chips" style="flex-wrap:wrap;overflow:visible">';
+    var _t=tch(s.tid), _subs=tSubs(_t);
+    S.subjects.forEach(function(su){
+      var on=_subs.indexOf(su.id)>=0;
+      h+='<button class="chip '+(on?'on':'')+'" data-act="tsub" data-v="'+su.id+'">'+(on?'✓ ':'＋ ')+esc(su.name)+'</button>';
     });
     h+='</div>';
+    h+='<div class="small muted" style="margin-top:8px">الفصول لكل مادة بتتظبط من <b>توزيع الفصول</b>.</div>';
+    h+='<button class="btn" style="margin-top:8px" data-act="go" data-v="assign">⚖ توزيع الفصول على المدرسين</button>';
     h+='<div class="hr"></div><button class="btn danger" data-act="delT">امسح المدرس</button>';
     h+='<div style="height:8px"></div><button class="btn" data-act="closesheet">تم</button>';
   }
@@ -1310,8 +1332,8 @@ function sheetSetSubject(sid){
   var s=UI.sheet, v=cellAt(s.cid,s.day,s.pi)||{s:sid,t:null,t2:null,pin:0};
   snapshot();
   v.s=sid;
-  var cand=S.teachers.filter(function(t){ return t.sub===sid && teacherClasses(t).indexOf(s.cid)>=0; });
-  if(!cand.length) cand=S.teachers.filter(function(t){ return t.sub===sid; });
+  var cand=S.teachers.filter(function(t){ return tHasSub(t,sid) && teacherClasses(t).indexOf(s.cid)>=0; });
+  if(!cand.length) cand=S.teachers.filter(function(t){ return tHasSub(t,sid); });
   v.t=cand.length?cand[0].id:null; v.t2=null;
   setCell(s.cid,s.day,s.pi,v); save(); render();
 }
@@ -1400,6 +1422,11 @@ document.addEventListener('click',function(e){
   else if(act==='undo') undo();
   else if(act==='printmenu') printMenu();
   else if(act==='tcls'){ toggleTeacherClass(v); }
+  else if(act==='asgSet'){ var ap=v.split('|'); setAssign(ap[0],ap[1],ap[2]); }
+  else if(act==='asgBal'){ balanceAssign(v||null); }
+  else if(act==='asgReset'){ if(confirm('يرجع التوزيع للتلقائى من الأول؟')){ S.assign={}; invalidateAssign(); assignSeed(); render(); } }
+  else if(act==='asgFix'){ var aq=v.split('|'); fixAssign(aq[0],aq[1]); }
+  else if(act==='tsub'){ toggleTeacherSubject(v); }
   else if(act==='delT'){ delTeacher(); }
 });
 
@@ -1408,6 +1435,101 @@ function teacherLoadMap(){
   var m={};
   S.classes.forEach(function(c){ var g=S.grid[c.id]||{}; for(var k in g){ var v=g[k]; if(!v) continue; [v.t,v.t2].forEach(function(t){ if(t) m[t]=(m[t]||0)+1; }); } });
   return m;
+}
+/* ---------- توزيع الفصول على المدرسين ---------- */
+function assignMan(){ if(!S.assign) S.assign={}; return S.assign; }
+function subjTeachers(sid){ return S.teachers.filter(function(t){ return tHasSub(t,sid); }); }
+function assignLiveLoad(tid){
+  var m=assignMan(), subs=tSubs(tch(tid)), n=0;
+  S.subjects.forEach(function(su){
+    if(subs.indexOf(su.id)<0) return;
+    S.classes.forEach(function(c){ if(m[su.id+'|'+c.id]===tid) n+=planOfShallow(c.id,su.id); });
+  });
+  return n;
+}
+function assignSeed(){
+  var m=assignMan();
+  if(Object.keys(m).length) return;
+  var auto=buildAssignments();
+  Object.keys(auto).forEach(function(k){ m[k]=auto[k]; });
+  save();
+}
+function setAssign(sid,cid,tid){
+  var m=assignMan();
+  if(m[sid+'|'+cid]===tid) delete m[sid+'|'+cid]; else m[sid+'|'+cid]=tid;
+  invalidateAssign(); save(); render();
+}
+function fixAssign(sid,cid){
+  var m=assignMan(), ts=subjTeachers(sid);
+  if(!ts.length){ toast('مفيش مدرس متسجل على المادة دى'); return; }
+  var best=ts.slice().sort(function(a,b){ return assignLiveLoad(a.id)-assignLiveLoad(b.id); })[0];
+  m[sid+'|'+cid]=best.id; invalidateAssign(); save(); render();
+}
+function balanceAssign(sid){
+  var m=assignMan();
+  var subs=sid?S.subjects.filter(function(s){ return s.id===sid; }):S.subjects;
+  var did=0;
+  subs.forEach(function(su){
+    var cls=S.classes.filter(function(c){ return planOfShallow(c.id,su.id)>0; });
+    var ts=subjTeachers(su.id);
+    if(!cls.length||!ts.length) return;
+    cls.forEach(function(c){ delete m[su.id+'|'+c.id]; });
+    var load={}; ts.forEach(function(t){ load[t.id]=0; });
+    cls.forEach(function(c){
+      var best=ts.slice().sort(function(a,b){ return (load[a.id]||0)-(load[b.id]||0); })[0];
+      m[su.id+'|'+c.id]=best.id; load[best.id]=(load[best.id]||0)+planOfShallow(c.id,su.id);
+    });
+    did++;
+  });
+  invalidateAssign(); save(); render();
+  toast(did?'اتوزّعت بالتساوى':'مفيش حاجة تتوزع');
+}
+function toggleTeacherSubject(sid){
+  var t=tch(UI.sheet.tid); if(!t) return;
+  var subs=tSubs(t);
+  if(subs.indexOf(sid)>=0){
+    if(subs.length<2){ toast('لازم مادة واحدة على الأقل'); return; }
+    removeTSub(t,sid);
+  } else addTSub(t,sid);
+  invalidateAssign(); save(); render();
+}
+function viewAssign(){
+  assignSeed();
+  var m=assignMan(), h='', miss=[];
+  S.subjects.forEach(function(su){
+    if(!S.classes.some(function(c){ return planOfShallow(c.id,su.id)>0; })) return;
+    S.classes.forEach(function(c){ if(planOfShallow(c.id,su.id)>0 && !m[su.id+'|'+c.id]) miss.push({su:su,c:c}); });
+  });
+  h+='<div class="card"><h2>توزيع الفصول على المدرسين</h2><div class="small muted">كل مادة × فصل لازم يكون لها مدرس واحد بالظبط. علّم الفصول لكل مدرس، والتوزيع التلقائى بيحترم اختيارك حرفيًا.</div>';
+  h+='<div class="grid2" style="margin-top:10px"><button class="btn pri" data-act="asgBal" data-v="">⚖ وزّع بالتساوى (الكل)</button><button class="btn" data-act="asgReset">↺ رجّع للتلقائى</button></div></div>';
+  if(miss.length){
+    h+='<div class="card" style="border:1px solid #fecaca;background:#fef2f2"><b style="color:#991b1b">ناقص: '+miss.length+' مادة×فصل من غير مدرس</b><div class="small muted" style="margin:4px 0 8px">دوس «وزّع» وهيتحط على أقل مدرس حملًا فى المادة.</div>';
+    miss.slice(0,40).forEach(function(x){
+      h+='<div class="rowline"><div class="grow"><span class="nm">'+esc(x.su.name)+' · '+esc(x.c.name)+'</span></div><button class="btn" style="padding:4px 10px" data-act="asgFix" data-v="'+x.su.id+'|'+x.c.id+'">وزّع</button></div>';
+    });
+    h+='</div>';
+  }
+  S.subjects.forEach(function(su){
+    var cls=S.classes.filter(function(c){ return planOfShallow(c.id,su.id)>0; });
+    if(!cls.length) return;
+    var ts=subjTeachers(su.id);
+    h+='<div class="card"><div style="display:flex;align-items:center;gap:8px"><div class="grow"><b>'+esc(su.name)+'</b> <span class="tag">'+(+su.per||0)+' حصة/أسبوع</span>'+(su.split?' <span class="tag">مقسومة</span>':'')+'</div><button class="btn" style="padding:4px 10px;flex:0 0 auto;width:auto" data-act="asgBal" data-v="'+su.id+'">⚖ وزّع</button></div>';
+    if(!ts.length) h+='<div class="small" style="color:#b91c1c;margin-top:6px">مفيش مدرس متسجل على المادة دى — ضيفها لمدرس من شاشة المدرسين.</div>';
+    ts.forEach(function(t){
+      var load=assignLiveLoad(t.id), mx=+t.maxWeek||0;
+      var col = mx? (load>mx?'#b91c1c':(load===mx?'#15803d':'#b45309')) : '#334155';
+      h+='<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px">'
+       +'<div style="display:flex;align-items:center;gap:6px"><div class="grow"><b>'+esc(t.name)+'</b></div><span class="badge" style="color:'+col+';border-color:'+col+'">'+load+(mx?' / '+mx:'')+' حصة</span></div>'
+       +'<div class="chips" style="flex-wrap:wrap;overflow:visible;margin-top:6px">';
+      cls.forEach(function(c){
+        var on=m[su.id+'|'+c.id]===t.id;
+        h+='<button class="chip '+(on?'on':'')+'" data-act="asgSet" data-v="'+su.id+'|'+c.id+'|'+t.id+'">'+esc(c.name)+'</button>';
+      });
+      h+='</div></div>';
+    });
+    h+='</div>';
+  });
+  return h;
 }
 function viewPeople(){
   var loads=teacherLoadMap();
@@ -1704,9 +1826,10 @@ function viewMore(st){
 }
 function teacherDemand(tid){
   var t=tch(tid); if(!t) return 0;
-  var n=0;
+  if(!ASSIGN) ASSIGN=buildAssignments();
+  var subs=tSubs(t), n=0;
   S.classes.forEach(function(c){
-    if(teacherClasses(t).indexOf(c.id)>=0) n+=planOfShallow(c.id,t.sub);
+    for(var i=0;i<subs.length;i++){ if(ASSIGN[subs[i]+'|'+c.id]===tid) n+=planOfShallow(c.id,subs[i]); }
   });
   return n;
 }
@@ -1725,7 +1848,7 @@ function substitutes(tid,day){
       S.teachers.forEach(function(o){
         if(o.id===tid) return;
         if(busy[o.id+'|'+k]) return;
-        cands.push({id:o.id,name:o.name,same:(o.sub===v.s)?1:0,load:(teacherLoadMap()[o.id]||0)});
+        cands.push({id:o.id,name:o.name,same:(tHasSub(o,v.s)?1:0),load:(teacherLoadMap()[o.id]||0)});
       });
       cands.sort(function(a,b){ if(a.same!==b.same) return b.same-a.same; return a.load-b.load; });
       out.push({cid:c.id,pid:c.id,sid:v.s,day:d,pi:pi,n:ps.indexOf(pi)+1,cands:cands.slice(0,3)});
