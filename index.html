@@ -1078,18 +1078,19 @@ function generate(budget){
   var fresh={};
   S.classes.forEach(function(c){ var g=best.r.grid[c.id]; if(g&&Object.keys(g).length) fresh[c.id]=g; });
   S.grid=fresh;
-  var rep=0,g2=0; while(g2++<4){ var m=repairGrid(); rep+=m; if(!m) break; }
+  function timeUp(){ return Date.now()-t0 >= budget-600; }
+  var rep=0,g2=0; while(g2++<4 && !timeUp()){ var m=repairGrid(); rep+=m; if(!m) break; }
   BREAKS_USED=[];
-  var bal=0, fl=0;
-  for(var cyc=0; cyc<4; cyc++){
-    var a1=0,a2=0;
-    while(a1++<2){ var m3=balanceFirstLast(); fl+=m3; if(!m3) break; }
-    while(a2++<3){ var m2=balanceDays(); bal+=m2; if(!m2) break; }
+  var bal=0, fl=0, m2=0, m3=0;
+  for(var cyc=0; cyc<4 && !timeUp(); cyc++){
+    var a1=0,a2=0; m2=0; m3=0;
+    while(a1++<2 && !timeUp()){ m3=balanceFirstLast(); fl+=m3; if(!m3) break; }
+    while(a2++<3 && !timeUp()){ m2=balanceDays(); bal+=m2; if(!m2) break; }
     if(!m2 && !m3) break;
   }
-  var bfin=0; while(bfin++<3){ var mf=balanceDays(); bal+=mf; if(!mf) break; }
+  var bfin=0; while(bfin++<3 && !timeUp()){ var mf=balanceDays(); bal+=mf; if(!mf) break; }
   var brk=0, btry=0;
-  while(btry++<4){ var mb=breakForEmptyDay(1); brk+=mb; if(!mb) break; }
+  while(btry++<4 && !timeUp()){ var mb=breakForEmptyDay(1); brk+=mb; if(!mb) break; }
   save();
   var st=scan();
   return {ok:st.ok, placed:placedCount(), total:requiredCount(), left:best.r.unplaced, scan:st};
@@ -1794,7 +1795,7 @@ function capacityCheck(){
 function showBusy(msg){
   var d=document.createElement('div');
   d.id='busy'; d.className='sheet-bg';
-  d.innerHTML='<div class="sheet"><div class="spin"></div><div style="margin-top:14px;font-weight:800">'+msg+'</div><div class="small muted" style="margin-top:4px">المحرك بيجرّب توزيعات كتير ويختار أعدلها — لحد ١٠ ثوانى</div></div>';
+  d.innerHTML='<div class="sheet"><div class="spin"></div><div style="margin-top:14px;font-weight:800">'+msg+'</div><div class="small muted" style="margin-top:4px">المحرك بيجرّب توزيعات كتير ويختار أعدلها — لحد ٨ ثوانى</div></div>';
   document.body.appendChild(d);
 }
 function hideBusy(){ var d=document.getElementById('busy'); if(d&&d.parentNode) d.parentNode.removeChild(d); }
