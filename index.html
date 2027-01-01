@@ -431,6 +431,13 @@ function buildUnits(){
       rot=(rot+Math.max(1,k2))%D;
     });
   });
+  /* توزيع البلوكات المزدوجة على أيام كل مدرس بالتساوى */
+  var byT={};
+  units.forEach(function(u){ if(u.size===2 && u.t){ (byT[u.t]=byT[u.t]||[]).push(u); } });
+  Object.keys(byT).forEach(function(tid){
+    var list=byT[tid], off=0;
+    list.forEach(function(u,i){ u.pref=dayIds[(off+i)%D]; });
+  });
   /* الأصعب الأول: الفترات المزدوجة، وبعدها المواد اللى نصابها أكبر */
   units.sort(function(a,b){
     if(a.size!==b.size) return b.size-a.size;
@@ -596,6 +603,11 @@ function attempt(seed){
         if(!busyT) continue;
         var c2=tBusy[busyT][day+'|'+pi], v2=grid[c2]&&grid[c2][day+'|'+pi];
         if(!v2||v2.pin) continue;
+        /* ممنوع نكسر بلوك مزدوج */
+        var gC2=grid[c2]||{}, posP=ps.indexOf(pi), isD=false;
+        if(posP>0 && gC2[day+'|'+ps[posP-1]] && gC2[day+'|'+ps[posP-1]].s===v2.s) isD=true;
+        if(posP<ps.length-1 && gC2[day+'|'+ps[posP+1]] && gC2[day+'|'+ps[posP+1]].s===v2.s) isD=true;
+        if(isD) continue;
         for(var dj=0;dj<days.length;dj++){
           var d2=days[dj], lim2=dayLen(d2);
           for(var pj=0;pj<ps.length && pj<lim2;pj++){
@@ -617,12 +629,7 @@ function attempt(seed){
     }
     return false;
   }
-  function placeSplit(u){
-    var a={c:u.c,s:u.s,t:u.t,t2:u.t2,size:1,maxDay:u.maxDay};
-    var b={c:u.c,s:u.s,t:u.t,t2:u.t2,size:1,maxDay:u.maxDay};
-    if(place(a,false)){ if(place(b,false)) return true; }
-    return false;
-  }
+  function placeSplit(u){ return false; }
   function forcePlace(u){
     if(u.size!==1) return false;
     var g=grid[u.c]||{}, frees=[];
@@ -770,7 +777,7 @@ var BREAKS_USED=[];
 function balanceDays(){
   var days=activeDays().map(function(d){return d.id;}), ps=pIdx();
   var moved=0;
-  var breaksLeft=Math.max(0, 2-BREAKS_USED.length);
+  var breaksLeft=0;
   function snap(){
     var busy={}, cnt={}, cells={};
     S.classes.forEach(function(c){
@@ -984,7 +991,7 @@ function balanceFirstLast(){
     var lo={}; ids.forEach(function(t){ lo[t]=cnt[t]; });
     for(var i=0;i<hi.length;i++){
       var T=hi[i], list=(st.cells[T]||[]).filter(function(x){ return (kind==='first'?x.isF:x.isL) && !isDoubleCell(x.cid,x.day,x.pi); });
-      if(!list.length && BREAKS_USED.length<1){
+      if(false){
         list=(st.cells[T]||[]).filter(function(x){ return (kind==='first'?x.isF:x.isL) && isDoubleCell(x.cid,x.day,x.pi); });
       }
       for(var j=0;j<list.length;j++){
@@ -995,7 +1002,7 @@ function balanceFirstLast(){
           var k2=keys[q], v2=g[k2]; if(!v2||!v2.s||v2.pin) continue;
           var p2=k2.split('|'), day2=p2[0], pi2=+p2[1], pos2=ps.indexOf(pi2);
           if(pos2<0||pos2===c1.pos) continue;
-          if(isDoubleCell(c1.cid,day2,pi2) && BREAKS_USED.length>=1) continue;
+          if(isDoubleCell(c1.cid,day2,pi2)) continue;
           var isF2=(pos2===0), isL2=(pos2===dayLen(day2)-1);
           if(kind==='first'?isF2:isL2) continue;           /* الخلية التانية مش فى نفس الموقع */
           var U=v2.t;
