@@ -1,14 +1,33 @@
 {
-  "name": "جدولى برو — جدول الحصص",
-  "short_name": "جدولى برو",
-  "start_url": "./",
-  "display": "standalone",
-  "background_color": "#f4f5fb",
-  "theme_color": "#1e1b4b",
-  "dir": "rtl",
-  "lang": "ar",
-  "icons": [
-    {"src": "../icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
-    {"src": "../icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
-  ]
+ "name": "جدولى برو — جدول الحصص",
+ "short_name": "جدولى برو",
+ "start_url": "./",
+ "display": "standalone",
+ "background_color": "#f4f5fb",
+ "theme_color": "#1e1b4b",
+ "dir": "rtl",
+ "lang": "ar",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ],
+ "scope": "./",
+ "id": "./",
+ "orientation": "portrait"
 }

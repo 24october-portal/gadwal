@@ -6,8 +6,10 @@
 <title>جدولى برو — جدول الحصص</title>
 <meta name="theme-color" content="#1e1b4b">
 <link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="../icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{
   --bg:#f4f5fb; --card:#ffffff; --ink:#12162e; --muted:#6b7191; --line:#e4e6f2;
@@ -1283,6 +1285,7 @@ function generate(budget){
 
   var brk=0, btry=0;
   while(btry++<4 && !timeUp()){ var mb=breakForEmptyDay(1); brk+=mb; if(!mb) break; }
+  S.meta=S.meta||{}; S.meta.gen=Date.now();
   save();
   var st=scan();
   return {ok:st.ok, placed:placedCount(), total:requiredCount(), left:best.r.unplaced, scan:st};
@@ -1334,6 +1337,13 @@ function viewHome(st){
   var over=0, under=0;
   S.teachers.forEach(function(t){ var n=tLoad[t.id]||0, mx=+t.maxWeek||0; if(mx>0 && n>mx) over++; if(mx>0 && n<mx) under++; });
   var h='';
+  var genTs=(S.meta&&S.meta.gen)||0;
+  if(!genTs){
+    h+='<div class="card" style="border:1px solid #fde68a;background:#fffbeb"><b style="color:#92400e">الجدول اللى ظاهر ده جدول محفوظ قديم — مش ناتج توزيع جديد</b><div class="small muted" style="margin-top:4px">الأرقام تحت بتتحسب على الجدول القديم، فمتعتمدهاش. دوس «⚡ توزيع تلقائى» عشان يتولّد من الأول وتتحسب من جديد.</div></div>';
+  } else {
+    var gd=new Date(genTs);
+    h+='<div class="small muted" style="margin:-2px 0 8px">آخر توزيع: '+esc(gd.toLocaleDateString('ar-EG'))+' · '+esc(gd.toLocaleTimeString('ar-EG'))+'</div>';
+  }
   h+='<div class="card" style="background:linear-gradient(135deg,#312e81,#0f766e);color:#fff">'
    +'<div style="font-size:13px;opacity:.85">'+esc(S.school.name||'')+'</div>'
    +'<div style="font-size:12px;opacity:.7;margin-top:2px">'+esc(S.school.year||'')+(S.school.principal?' · '+esc(S.school.principal):'')+'</div>'
@@ -1345,7 +1355,7 @@ function viewHome(st){
    +'<div class="stat '+(done>=need?'ok':'warn2')+'"><b>'+done+' / '+need+'</b><span>حصة موزّعة</span></div>'
    +'<div class="stat '+(st.clash.length?'bad':'ok')+'"><b>'+st.clash.length+'</b><span>تعارض مدرسين</span></div>'
    +'<div class="stat '+(st.cap.length?'bad':'ok')+'"><b>'+st.cap.length+'</b><span>تكرار رقم حصة</span></div>'
-   +'<div class="stat '+((over||st.fair.length)?'bad':'ok')+'"><b>'+(over+st.fair.length)+'</b><span>مشكلة نصاب/عدالة</span></div>'
+   +'<div class="stat '+((over||st.fair.length)?'bad':'ok')+'"><b>'+(over+st.fair.length)+'</b><span>مدرس فيه مشكلة ('+over+' فوق النصاب + '+st.fair.length+' يوم فاضى)</span></div>'
    +'</div>';
   if(st.ok) h+='<div class="card" style="border:1px solid #bbf7d0;background:#f0fdf4"><b style="color:#166534">الجدول سليم ✓</b><div class="small muted">مفيش تعارض، وكل الحصص متوزعة، والأنصبة مظبوطة.</div></div>';
   else {
