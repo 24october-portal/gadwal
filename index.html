@@ -770,7 +770,7 @@ var BREAKS_USED=[];
 function balanceDays(){
   var days=activeDays().map(function(d){return d.id;}), ps=pIdx();
   var moved=0;
-  var breaksLeft=Math.max(0, 3-BREAKS_USED.length);
+  var breaksLeft=Math.max(0, 2-BREAKS_USED.length);
   function snap(){
     var busy={}, cnt={}, cells={};
     S.classes.forEach(function(c){
@@ -1029,7 +1029,7 @@ function balanceFirstLast(){
             var mnB=Math.min.apply(null,per), mxB=Math.max.apply(null,per);
             var mnA=Math.min.apply(null,after), mxA=Math.max.apply(null,after);
             if(les>=days.length && mnA===0) okDays=false;
-            if((mxA-mnA)>Math.max(mxB-mnB,2)) okDays=false;
+            if((mxA-mnA)>(mxB-mnB)) okDays=false;
           });
           if(!okDays) continue;
           /* التنفيذ */
@@ -1070,10 +1070,11 @@ function generate(budget){
   var bal=0, fl=0;
   for(var cyc=0; cyc<4; cyc++){
     var a1=0,a2=0;
-    while(a1++<2){ var m2=balanceDays(); bal+=m2; if(!m2) break; }
-    while(a2++<2){ var m3=balanceFirstLast(); fl+=m3; if(!m3) break; }
+    while(a1++<2){ var m3=balanceFirstLast(); fl+=m3; if(!m3) break; }
+    while(a2++<3){ var m2=balanceDays(); bal+=m2; if(!m2) break; }
     if(!m2 && !m3) break;
   }
+  var bfin=0; while(bfin++<3){ var mf=balanceDays(); bal+=mf; if(!mf) break; }
   var brk=0, btry=0;
   while(btry++<4){ var mb=breakForEmptyDay(1); brk+=mb; if(!mb) break; }
   save();
