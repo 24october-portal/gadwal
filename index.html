@@ -891,11 +891,14 @@ function balanceDays(){
           if(t2){
             var per2=days.map(function(d){ return st.cnt[t2+'|'+d]||0; });
             var tot2=per2.reduce(function(a,b){return a+b;},0);
-            var mn2=Math.min.apply(null,per2), mx2=Math.max.apply(null,per2);
             var iF=days.indexOf(from), iT=days.indexOf(to);
             var after=per2.slice(); after[iF]=after[iF]+1; after[iT]=after[iT]-1;
             var mn2b=Math.min.apply(null,after), mx2b=Math.max.apply(null,after);
             if(tot2>=days.length && mn2b===0) continue;          /* تانى مدرس هيفضى له يوم */
+            /* نقبل التبديل لو مجموع الفروق اتحسن */
+            var spT=(mx-mn), spTb=(function(){ var a=per.slice(); a[days.indexOf(from)]=a[days.indexOf(from)]-1; a[days.indexOf(to)]=a[days.indexOf(to)]+1; return Math.max.apply(null,a)-Math.min.apply(null,a); })();
+            var spU=(Math.max.apply(null,per2)-Math.min.apply(null,per2)), spUb=(mx2b-mn2b);
+            if((spTb+spUb) >= (spT+spU)) continue;
           }
           if(!okSwap(st,c1,{cid:c1.cid,day:to,pi:pi2,key:k2,v:v2},t.id,t2)) continue;
           /* التنفيذ */
