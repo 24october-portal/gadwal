@@ -633,6 +633,10 @@ function attempt(seed){
     for(var i=0;i<keys.length;i++){
       var k=keys[i], v=g[k]; if(!v||v.pin) continue;
       var p1=k.split('|'), day1=p1[0], pi1=+p1[1];
+      var dbl=false;
+      if(ps.indexOf(pi1)>0 && g[day1+'|'+ps[ps.indexOf(pi1)-1]] && g[day1+'|'+ps[ps.indexOf(pi1)-1]].s===v.s) dbl=true;
+      if(ps.indexOf(pi1)<ps.length-1 && g[day1+'|'+ps[ps.indexOf(pi1)+1]] && g[day1+'|'+ps[ps.indexOf(pi1)+1]].s===v.s) dbl=true;
+      if(dbl) continue;
       /* المدرس المطلوب فاضى فى الخانة دى؟ */
       if(u.t && tBusy[u.t] && tBusy[u.t][k]!==undefined) continue;
       if(u.t2 && tBusy[u.t2] && tBusy[u.t2][k]!==undefined) continue;
@@ -762,9 +766,11 @@ function isDoubleCell(cid,day,pi){
   if(pos<ps.length-1){ var b=g[day+'|'+ps[pos+1]]; if(b&&b.s===v.s) return true; }
   return false;
 }
+var BREAKS_USED=[];
 function balanceDays(){
   var days=activeDays().map(function(d){return d.id;}), ps=pIdx();
   var moved=0;
+  var breaksLeft=Math.max(0, 3-BREAKS_USED.length);
   function snap(){
     var busy={}, cnt={}, cells={};
     S.classes.forEach(function(c){
@@ -841,7 +847,13 @@ function balanceDays(){
         }
       }
       if(did) continue;
+      var brokeForThis=false;
       var src=list.filter(function(x){ return x.day===from && !(x.v.pin) && !isDoubleCell(x.cid,x.day,x.pi); });
+      if(!src.length){
+        /* استثناء: كسر بلوك مزدوج واحد لسد اليوم الفاضى */
+        src=list.filter(function(x){ return x.day===from && !(x.v.pin) && isDoubleCell(x.cid,x.day,x.pi); });
+        if(src.length){ breaksLeft--; if(breaksLeft<0) src=[]; else brokeForThis=true; }
+      }
       /* (أ) نقل مباشر لخانة فاضية فى اليوم الناقص */
       for(var mi=0; mi<src.length && !did; mi++){
         var cm=src[mi], gm=S.grid[cm.cid]||{}, lim2=dayLen(to);
@@ -881,10 +893,159 @@ function balanceDays(){
           if(!okSwap(st,c1,{cid:c1.cid,day:to,pi:pi2,key:k2,v:v2},t.id,t2)) continue;
           /* التنفيذ */
           g[k2]=c1.v; g[c1.key]=v2;
+          if(brokeForThis){ BREAKS_USED.push({t:t.id,cid:c1.cid,day:from}); brokeForThis=false; }
           moved++; did=true; break;
         }
       }
     }
+    if(!did) break;
+  }
+  return moved;
+}
+/* استثناء محدود: كسر بلوك مزدوج عشان نقفل يوم فاضى */
+function breakForEmptyDay(maxBreaks){
+  var days=activeDays().map(function(d){return d.id;}), ps=pIdx(), used=0;
+  for(var ti=0; ti<S.teachers.length && used<maxBreaks; ti++){
+    var t=S.teachers[ti];
+    var per=days.map(function(d){ return tDayCount(t.id,d); });
+    var les=lessonCount(t.id);
+    if(les<days.length) continue;
+    var zi=per.indexOf(0); if(zi<0) continue;
+    var zero=days[zi];
+    var busy={};
+    S.classes.forEach(function(c){ var g=S.grid[c.id]||{}; for(var k in g){ var v=g[k]; if(!v) continue; [v.t,v.t2].forEach(function(x){ if(x) busy[x+'|'+k]=1; }); } });
+    var src=null;
+    for(var ci=0; ci<S.classes.length && !src; ci++){
+      var c=S.classes[ci], g=S.grid[c.id]||{};
+      for(var k in g){
+        var v=g[k]; if(!v||!v.s) continue;
+        if(v.t!==t.id && v.t2!==t.id) continue;
+        var pp=k.split('|'), day=pp[0], pi=+pp[1];
+        if(!isDoubleCell(c.id,day,pi)) continue;
+        if(v.pin) continue;
+        src={cid:c.id,day:day,pi:pi,key:k,v:v}; break;
+      }
+    }
+    if(!src) continue;
+    var g2=S.grid[src.cid]||{}, lim=dayLen(zero), done=false;
+    for(var pk=0; pk<lim && !done; pk++){
+      var kz=zero+'|'+ps[pk], vz=g2[kz];
+      if(!vz||!vz.s||vz.pin) continue;
+      if(isDoubleCell(src.cid,zero,ps[pk])) continue;
+      var U=vz.t;
+      if(!U||U===t.id) continue;
+      if(busy[t.id+'|'+kz]) continue;
+      if(busy[U+'|'+src.key]) continue;
+      /* مايبوظش يوم المدرس التانى */
+      var per2=days.map(function(d){ return tDayCount(U,d); });
+      var iZ=days.indexOf(zero), iS=days.indexOf(src.day);
+      var after=per2.slice(); after[iZ]=Math.max(0,after[iZ]-1); after[iS]=after[iS]+1;
+      var les2=lessonCount(U);
+      if(les2>=days.length && Math.min.apply(null,after)===0) continue;
+      /* التنفيذ */
+      g2[kz]=src.v; g2[src.key]=vz;
+      BREAKS_USED.push({t:t.id,cid:src.cid,day:src.day});
+      used++; done=true;
+    }
+  }
+  return used;
+}
+function balanceFirstLast(){
+  var days=activeDays().map(function(d){return d.id;}), ps=pIdx();
+  var moved=0;
+  function snap(){
+    var first={}, last={}, busy={}, cells={};
+    S.classes.forEach(function(c){
+      var g=S.grid[c.id]||{};
+      for(var k in g){
+        var v=g[k]; if(!v||!v.s) continue;
+        var p=k.split('|'), day=p[0], pi=+p[1], pos=ps.indexOf(pi);
+        if(pos<0) continue;
+        var isF=(pos===0), isL=(pos===dayLen(day)-1);
+        [v.t,v.t2].forEach(function(t){
+          if(!t) return;
+          busy[t+'|'+k]=1;
+          if(isF) first[t]=(first[t]||0)+1;
+          if(isL) last[t]=(last[t]||0)+1;
+          (cells[t]=cells[t]||[]).push({cid:c.id,day:day,pi:pi,pos:pos,key:k,v:v,isF:isF,isL:isL});
+        });
+      }
+    });
+    return {first:first,last:last,busy:busy,cells:cells};
+  }
+  function tryKind(kind){
+    var st=snap(), cnt=(kind==='first'?st.first:st.last);
+    var ids=Object.keys(cnt);
+    if(ids.length<2) return false;
+    var mx=Math.max.apply(null,ids.map(function(t){return cnt[t];}));
+    var mn=Math.min.apply(null,ids.map(function(t){return cnt[t];}));
+    if(mx-mn<=1) return false;
+    var hi=ids.filter(function(t){ return cnt[t]===mx; });
+    var lo={}; ids.forEach(function(t){ lo[t]=cnt[t]; });
+    for(var i=0;i<hi.length;i++){
+      var T=hi[i], list=(st.cells[T]||[]).filter(function(x){ return (kind==='first'?x.isF:x.isL) && !isDoubleCell(x.cid,x.day,x.pi); });
+      if(!list.length && BREAKS_USED.length<1){
+        list=(st.cells[T]||[]).filter(function(x){ return (kind==='first'?x.isF:x.isL) && isDoubleCell(x.cid,x.day,x.pi); });
+      }
+      for(var j=0;j<list.length;j++){
+        var c1=list[j];
+        var g=S.grid[c1.cid]||{};
+        var keys=Object.keys(g);
+        for(var q=0;q<keys.length;q++){
+          var k2=keys[q], v2=g[k2]; if(!v2||!v2.s||v2.pin) continue;
+          var p2=k2.split('|'), day2=p2[0], pi2=+p2[1], pos2=ps.indexOf(pi2);
+          if(pos2<0||pos2===c1.pos) continue;
+          if(isDoubleCell(c1.cid,day2,pi2) && BREAKS_USED.length>=1) continue;
+          var isF2=(pos2===0), isL2=(pos2===dayLen(day2)-1);
+          if(kind==='first'?isF2:isL2) continue;           /* الخلية التانية مش فى نفس الموقع */
+          var U=v2.t;
+          if(!U||U===T) continue;
+          if((cnt[U]||0) >= mx-1) continue;                 /* مش هيستفيد */
+          if(st.busy[U+'|'+c1.day+'|'+c1.pi]) continue;     /* المدرس التانى مشغول فى مكان الحصة الأولى */
+          var Tbusy=false;
+          [c1.v.t,c1.v.t2].forEach(function(t){ if(!t) return; if(st.busy[t+'|'+k2]) Tbusy=true; });
+          if(Tbusy) continue;
+          /* ممنوع نفس المادة ورا بعضها بعد التبديل */
+          function adjBad(gg,day,pi,sid){
+            var pos=ps.indexOf(pi), bad=false;
+            [[day,pos-1],[day,pos+1]].forEach(function(nb){
+              if(nb[1]<0||nb[1]>=ps.length) return;
+              var vn=gg[nb[0]+'|'+ps[nb[1]]];
+              if(vn && vn.s===sid && vn!==c1.v && vn!==v2) bad=true;
+            });
+            return bad;
+          }
+          if(adjBad(g,day2,pi2,c1.v.s)) continue;
+          if(adjBad(g,c1.day,c1.pi,v2.s)) continue;
+          /* مايبوظش توازن الأيام */
+          var okDays=true;
+          [[T,c1.day,day2],[U,day2,c1.day]].forEach(function(pr){
+            var tt=pr[0], fromD=pr[1], toD=pr[2];
+            var per=days.map(function(d){ return tDayCount(tt,d); });
+            var iF=days.indexOf(fromD), iT=days.indexOf(toD);
+            if(iF<0||iT<0) return;
+            var after=per.slice(); after[iF]=Math.max(0,after[iF]-1); after[iT]=after[iT]+1;
+            var les=lessonCount(tt);
+            var mnB=Math.min.apply(null,per), mxB=Math.max.apply(null,per);
+            var mnA=Math.min.apply(null,after), mxA=Math.max.apply(null,after);
+            if(les>=days.length && mnA===0) okDays=false;
+            if((mxA-mnA)>Math.max(mxB-mnB,2)) okDays=false;
+          });
+          if(!okDays) continue;
+          /* التنفيذ */
+          g[k2]=c1.v; g[c1.key]=v2;
+          if(isDoubleCell(c1.cid,day2,pi2) || isDoubleCell(c1.cid,c1.day,c1.pi)) BREAKS_USED.push({t:T,cid:c1.cid,day:c1.day,reason:'firstlast'});
+          moved++;
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+  for(var pass=0; pass<80; pass++){
+    var did=false;
+    if(tryKind('first')) did=true;
+    if(tryKind('last')) did=true;
     if(!did) break;
   }
   return moved;
@@ -905,7 +1066,16 @@ function generate(budget){
   S.classes.forEach(function(c){ var g=best.r.grid[c.id]; if(g&&Object.keys(g).length) fresh[c.id]=g; });
   S.grid=fresh;
   var rep=0,g2=0; while(g2++<4){ var m=repairGrid(); rep+=m; if(!m) break; }
-  var bal=0,b2=0; while(b2++<6){ var m2=balanceDays(); bal+=m2; if(!m2) break; }
+  BREAKS_USED=[];
+  var bal=0, fl=0;
+  for(var cyc=0; cyc<4; cyc++){
+    var a1=0,a2=0;
+    while(a1++<2){ var m2=balanceDays(); bal+=m2; if(!m2) break; }
+    while(a2++<2){ var m3=balanceFirstLast(); fl+=m3; if(!m3) break; }
+    if(!m2 && !m3) break;
+  }
+  var brk=0, btry=0;
+  while(btry++<4){ var mb=breakForEmptyDay(1); brk+=mb; if(!mb) break; }
   save();
   var st=scan();
   return {ok:st.ok, placed:placedCount(), total:requiredCount(), left:best.r.unplaced, scan:st};
