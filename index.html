@@ -234,7 +234,29 @@ function save(){
     var prev=localStorage.getItem(KEY);
     if(prev && prev!=='null' && prev.length>200) localStorage.setItem(KEY_BAK,prev);
     localStorage.setItem(KEY,JSON.stringify(S));
+    histPush();
   }catch(e){ toast('مساحة التليفون امتلت — خد نسخة احتياطية'); }
+}
+var KEY_HIST='gadwal_hist_v1';
+function histPush(){
+  try{
+    var raw=localStorage.getItem(KEY_HIST), arr=[];
+    try{ arr=JSON.parse(raw||'[]'); }catch(e){ arr=[]; }
+    if(!Array.isArray(arr)) arr=[];
+    var now=Date.now();
+    if(arr.length && (now-arr[0].t)<10*60*1000) return;
+    var snap=JSON.stringify(S);
+    if(snap.length<200) return;
+    arr.unshift({t:now,size:snap.length,s:snap});
+    while(arr.length>5) arr.pop();
+    localStorage.setItem(KEY_HIST,JSON.stringify(arr));
+  }catch(e){}
+}
+function histList(){ try{ var a=JSON.parse(localStorage.getItem(KEY_HIST)||'[]'); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
+function histRestore(i){
+  var a=histList(); if(!a[i]) return;
+  if(!confirm('ترجع النسخة المحفوظة دى؟')) return;
+  snapshot(); S=normalize(JSON.parse(a[i].s)); save(); render(); toast('اترجعت النسخة');
 }
 function snapshot(){
   UNDO.push(JSON.stringify(S));
@@ -1488,6 +1510,8 @@ document.addEventListener('click',function(e){
   else if(act==='grpEdit'){ UI.sheet={kind:'groups',cid:v}; render(); }
   else if(act==='grpN'){ setGroups(v); }
   else if(act==='pgrpS'){ toggleSubjPgrp(v); }
+  else if(act==='histRestore'){ histRestore(+v); }
+  else if(act==='expXlsx'){ exportXlsx(); }
   else if(act==='delT'){ delTeacher(); }
 });
 
@@ -1922,10 +1946,19 @@ function viewMore(st){
   h+='<div class="card"><h2>النسخة الاحتياطية</h2>'
    +'<div class="grid2"><button class="btn pri" data-act="expJson">⤓ تصدير JSON</button>'
    +'<button class="btn" data-act="impJson">⤒ استيراد JSON</button></div>'
-   +'<div style="height:8px"></div><div class="grid2"><button class="btn" data-act="expCsv">📊 تصدير Excel (CSV)</button>'
+   +'<div style="height:8px"></div><div class="grid2"><button class="btn" data-act="expXlsx">📊 تصدير Excel (.xlsx)</button>'
+   +'<button class="btn" data-act="expCsv">📄 تصدير CSV</button>'
    +'<button class="btn danger" data-act="resetAll">↺ إعادة ضبط</button></div>'
    +'<input type="file" id="impFile" accept=".json,application/json" style="display:none" onchange="importJson(this)">'
    +'<div class="hint">البيانات محفوظة على تليفونك أوتوماتيك. التصدير بيحمّل ملف تقدر ترجّعه فى أى وقت أو تفتحه على جهاز تانى.</div></div>';
+  var hh=histList();
+  h+='<div class="card"><h2>نسخ محفوظة تلقائيًا <span class="tag">'+hh.length+'</span></h2>';
+  if(!hh.length) h+='<div class="small muted">لسه مفيش نسخ. النسخة بتتحفظ تلقائيًا كل ١٠ دقايق شغل.</div>';
+  else hh.forEach(function(x,i){
+    var d=new Date(x.t);
+    h+='<div class="rowline"><div class="grow"><span class="nm">'+esc(d.toLocaleDateString('ar-EG'))+' · '+esc(d.toLocaleTimeString('ar-EG').replace(/:/g,'·'))+'</span><div class="meta small muted">'+(x.size?Math.round(x.size/1024)+' كيلوبايت':'')+'</div></div><button class="btn sm" data-act="histRestore" data-v="'+i+'">استرجع</button></div>';
+  });
+  h+='</div>';
 
   h+='<div class="card"><h2>الطباعة</h2><div class="grid2">'
    +'<button class="btn" data-act="printClasses">⎙ كل الفصول</button>'
@@ -1988,6 +2021,80 @@ function importJson(inp){
   };
   r.readAsText(f);
 }
+/* ============ تصدير Excel حقيقى (.xlsx) ============ */
+function _crcT(){ if(_crcT.t) return _crcT.t; var t=[]; for(var n=0;n<256;n++){ var c=n; for(var k=0;k<8;k++) c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1); t[n]=c>>>0; } _crcT.t=t; return t; }
+function _crc32(b){ var t=_crcT(), crc=0^(-1); for(var i=0;i<b.length;i++) crc=(crc>>>8)^t[(crc^b[i])&0xFF]; return (crc^(-1))>>>0; }
+function _u16(v){ return [v&255,(v>>8)&255]; }
+function _u32(v){ return [v&255,(v>>8)&255,(v>>16)&255,(v>>24)&255]; }
+function _zip(files){
+  var enc=new TextEncoder(), chunks=[], central=[], off=0;
+  files.forEach(function(f){
+    var nb=enc.encode(f.name), crc=_crc32(f.data), len=f.data.length;
+    var head=[].concat([0x50,0x4b,0x03,0x04],_u16(20),_u16(0),_u16(0),_u16(0),_u16(0),_u32(crc),_u32(len),_u32(len),_u16(nb.length),_u16(0));
+    chunks.push(new Uint8Array(head), nb, f.data);
+    central.push({nb:nb,crc:crc,len:len,off:off});
+    off+=head.length+nb.length+len;
+  });
+  var cstart=off, cbytes=[];
+  central.forEach(function(c){
+    var rec=[].concat([0x50,0x4b,0x01,0x02],_u16(20),_u16(20),_u16(0),_u16(0),_u16(0),_u16(0),_u32(c.crc),_u32(c.len),_u32(c.len),_u16(c.nb.length),_u16(0),_u16(0),_u16(0),_u16(0),_u32(0),_u32(c.off));
+    cbytes.push(new Uint8Array(rec), c.nb);
+    cstart+=rec.length+c.nb.length;
+  });
+  var end=new Uint8Array([].concat([0x50,0x4b,0x05,0x06],_u16(0),_u16(0),_u16(central.length),_u16(central.length),cstart? _u32(cbytes.reduce(function(a,x){return a+x.length;},0)) : _u32(0),_u32(off),_u16(0)));
+  var all=chunks.concat(cbytes); all.push(end);
+  var total=all.reduce(function(a,x){return a+x.length;},0), out=new Uint8Array(total), pos=0;
+  all.forEach(function(x){ out.set(x,pos); pos+=x.length; });
+  return out;
+}
+function _esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function _colName(i){ var s=''; i++; while(i>0){ var m=(i-1)%26; s=String.fromCharCode(65+m)+s; i=Math.floor((i-1)/26); } return s; }
+function _sheetXml(rows){
+  var out='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>';
+  rows.forEach(function(r,ri){
+    out+='<row r="'+(ri+1)+'">';
+    r.forEach(function(cell,ci){
+      var ref=_colName(ci)+(ri+1);
+      if(typeof cell==='number' && isFinite(cell)) out+='<c r="'+ref+'"><v>'+cell+'</v></c>';
+      else out+='<c r="'+ref+'" t="inlineStr"><is><t xml:space="preserve">'+_esc(cell)+'</t></is></c>';
+    });
+    out+='</row>';
+  });
+  out+='</sheetData></worksheet>';
+  return out;
+}
+function buildXlsxBlob(rows,sheetName){
+  var enc=new TextEncoder();
+  var ct='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>';
+  var rels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>';
+  var wb='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="'+_esc(sheetName||'Sheet1')+'" sheetId="1" r:id="rId1"/></sheets></workbook>';
+  var wbr='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>';
+  var files=[
+    {name:'[Content_Types].xml',data:enc.encode(ct)},
+    {name:'_rels/.rels',data:enc.encode(rels)},
+    {name:'xl/workbook.xml',data:enc.encode(wb)},
+    {name:'xl/_rels/workbook.xml.rels',data:enc.encode(wbr)},
+    {name:'xl/worksheets/sheet1.xml',data:enc.encode(_sheetXml(rows))}
+  ];
+  return new Blob([_zip(files)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+function exportXlsx(){
+  var days=activeDays(), ps=pIdx(), rows=[];
+  rows.push(['الفصل','اليوم','الحصة','من','إلى','المادة','المدرس','مدرس تانى','المجموعة']);
+  S.classes.forEach(function(c){
+    days.forEach(function(d){
+      for(var k=0;k<dayLen(d.id);k++){
+        var pi=ps[k], v=cellAt(c.id,d.id,pi); if(!v) continue;
+        var gl=cGroups(c);
+        rows.push([c.name,d.name,(k+1),S.periods[pi].s||'',S.periods[pi].e||'',subjName(v.s),tchName(v.t),v.t2?tchName(v.t2):'', (v.t2&&gl.length>=2)?(gl[0].name+' / '+gl[1].name):'']);
+      }
+    });
+  });
+  var blob=buildXlsxBlob(rows,'الجدول');
+  var a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='gadwal-'+new Date().toISOString().slice(0,10)+'.xlsx'; a.click();
+  toast('اتصدّر Excel');
+}
 function exportCsv(){
   var days=activeDays(), ps=pIdx(), rows=[];
   rows.push(['الفصل','اليوم','الحصة','من','إلى','المادة','المدرس']);
@@ -2019,7 +2126,30 @@ function capacityCheck(){
   });
   S.classes.forEach(function(c){
     var need=classTotal(c.id);
-    if(need>slots) out.push({name:'فصل '+c.name,need:need,slots:slots});
+    if(need>slots) out.push({name:'فصل '+c.name,need:need,slots:slots,why:'المساحة'});
+  });
+  /* مادة × فصل من غير مدرس متسجل */
+  var noSub={};
+  S.subjects.forEach(function(su){
+    if(!S.classes.some(function(c){ return planOfShallow(c.id,su.id)>0; })) return;
+    if(!S.teachers.some(function(t){ return tHasSub(t,su.id); })) noSub[su.id]=1;
+  });
+  S.classes.forEach(function(c){
+    var pl=planOf(c.id);
+    Object.keys(pl).forEach(function(sid){
+      if(pl[sid].t) return;
+      out.push({name:'مادة '+subjName(sid)+' — فصل '+c.name,need:pl[sid].n,slots:0,why:noSub[sid]?'مفيش مدرس على المادة':'مفيش مدرس متسجل'});
+    });
+  });
+  /* مواد مقسومة فى فصل مقسوم: محتاجة مدرسين كفاية للمجموعتين */
+  S.classes.forEach(function(c){
+    var gl=cGroups(c); if(gl.length<2) return;
+    S.subjects.forEach(function(su){
+      if(!su.pgrp) return;
+      if(planOfShallow(c.id,su.id)<=0) return;
+      var ts=S.teachers.filter(function(t){ return tHasSub(t,su.id); });
+      if(ts.length<2) out.push({name:'مادة '+su.name+' — فصل '+c.name,need:2,slots:ts.length,why:'محتاجة مدرسين للمجموعتين'});
+    });
   });
   return out;
 }
